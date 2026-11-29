@@ -2,6 +2,7 @@ package utils
 
 import (
 	"errors"
+	"os"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -9,9 +10,16 @@ import (
 )
 
 var (
-	// In production, this should be loaded from environment variables
-	JWTSecret = []byte("super-secret-key")
+	// Default secret used if JWT_SECRET environment variable is not set.
+	DefaultJWTSecret = []byte("super-secret-key")
 )
+
+func getJWTSecret() []byte {
+	if s := os.Getenv("JWT_SECRET"); s != "" {
+		return []byte(s)
+	}
+	return DefaultJWTSecret
+}
 
 type JWTClaims struct {
 	UserID uuid.UUID `json:"user_id"`
@@ -32,7 +40,7 @@ func GenerateAccessToken(userID uuid.UUID, roles []string, expiration time.Durat
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	return token.SignedString(JWTSecret)
+	return token.SignedString(getJWTSecret())
 }
 
 func VerifyToken(tokenString string) (*JWTClaims, error) {
@@ -40,7 +48,7 @@ func VerifyToken(tokenString string) (*JWTClaims, error) {
 		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, errors.New("unexpected signing method")
 		}
-		return JWTSecret, nil
+		return getJWTSecret(), nil
 	})
 
 	if err != nil {

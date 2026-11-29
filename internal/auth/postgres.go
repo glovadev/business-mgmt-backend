@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"net"
+	"strings"
 
 	"business-mgmt-backend/internal/models"
 
@@ -103,14 +104,28 @@ func (r *PostgresUserRepository) loadRelations(
 		return err
 	}
 
-	rows, err = r.DB.QueryContext(ctx, `
-		SELECT DISTINCT p.code
-		FROM permissions p
-		JOIN role_permissions rp ON rp.permission_id = p.id
-		JOIN user_roles ur ON ur.role_id = rp.role_id
-		WHERE ur.user_id = $1
-		ORDER BY p.code
-	`, u.ID)
+	isSuperAdmin := false
+	for _, role := range u.Roles {
+		if strings.EqualFold(role, "SUPER_ADMIN") {
+			isSuperAdmin = true
+			break
+		}
+	}
+
+	if isSuperAdmin {
+		rows, err = r.DB.QueryContext(ctx, `
+			SELECT DISTINCT code FROM permissions ORDER BY code
+		`)
+	} else {
+		rows, err = r.DB.QueryContext(ctx, `
+			SELECT DISTINCT p.code
+			FROM permissions p
+			JOIN role_permissions rp ON rp.permission_id = p.id
+			JOIN user_roles ur ON ur.role_id = rp.role_id
+			WHERE ur.user_id = $1
+			ORDER BY p.code
+		`, u.ID)
+	}
 	if err != nil {
 		return err
 	}
@@ -129,13 +144,22 @@ func (r *PostgresUserRepository) loadRelations(
 		return err
 	}
 
-	rows, err = r.DB.QueryContext(ctx, `
-		SELECT s.id, s.name, s.code
-		FROM stores s
-		JOIN user_stores us ON us.store_id = s.id
-		WHERE us.user_id = $1 AND s.status = 'ACTIVE'
-		ORDER BY s.name
-	`, u.ID)
+	if isSuperAdmin {
+		rows, err = r.DB.QueryContext(ctx, `
+			SELECT s.id, s.name, s.code
+			FROM stores s
+			WHERE s.status = 'ACTIVE'
+			ORDER BY s.name
+		`)
+	} else {
+		rows, err = r.DB.QueryContext(ctx, `
+			SELECT s.id, s.name, s.code
+			FROM stores s
+			JOIN user_stores us ON us.store_id = s.id
+			WHERE us.user_id = $1 AND s.status = 'ACTIVE'
+			ORDER BY s.name
+		`, u.ID)
+	}
 	if err != nil {
 		return err
 	}
@@ -259,8 +283,11 @@ func (r *PostgresSessionRepository) RevokeSession(
 
 func ipOnly(value string) string {
 	host, _, err := net.SplitHostPort(value)
-	if err == nil {
+	if err != nil {
+		host = value
+	}
+	if net.ParseIP(host) != nil {
 		return host
 	}
-	return value
+	return ""
 }

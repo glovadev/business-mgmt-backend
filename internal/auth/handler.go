@@ -174,25 +174,77 @@ func AuthMiddleware(next http.Handler) http.Handler {
 		
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
 
-	// RequireRole allows access only to users who have the required role.
+// GetUserIDFromContext retrieves the authenticated user's ID from context.
+func GetUserIDFromContext(ctx context.Context) (uuid.UUID, bool) {
+	val := ctx.Value("user_id")
+	if val == nil {
+		return uuid.Nil, false
+	}
+	id, ok := val.(uuid.UUID)
+	return id, ok
+}
+
+// GetRolesFromContext retrieves the authenticated user's roles from context.
+func GetRolesFromContext(ctx context.Context) []string {
+	val := ctx.Value("roles")
+	if val == nil {
+		return nil
+	}
+	roles, ok := val.([]string)
+	if !ok {
+		return nil
+	}
+	return roles
+}
+
+// HasRole checks whether the user in context has the specified role.
+func HasRole(ctx context.Context, targetRole string) bool {
+	roles := GetRolesFromContext(ctx)
+	for _, r := range roles {
+		if strings.EqualFold(r, targetRole) {
+			return true
+		}
+	}
+	return false
+}
+
+// HasAnyRole checks whether the user in context has any of the specified roles.
+func HasAnyRole(ctx context.Context, targetRoles ...string) bool {
+	roles := GetRolesFromContext(ctx)
+	for _, r := range roles {
+		for _, target := range targetRoles {
+			if strings.EqualFold(r, target) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// RequireRole allows access only to users who have the required role.
 func RequireRole(requiredRole string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			roles, ok := r.Context().Value("roles").([]string)
-			if !ok {
-				utils.RespondError(w, http.StatusForbidden, "Access denied")
+			if !HasRole(r.Context(), requiredRole) {
+				utils.RespondError(w, http.StatusForbidden, "Access denied: "+requiredRole+" access required")
 				return
 			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
 
-			for _, role := range roles {
-				if strings.EqualFold(role, requiredRole) {
-					next.ServeHTTP(w, r)
-					return
-				}
+// RequireAnyRole allows access to users who have at least one of the specified roles.
+func RequireAnyRole(requiredRoles ...string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !HasAnyRole(r.Context(), requiredRoles...) {
+				utils.RespondError(w, http.StatusForbidden, "Access denied: insufficient permissions")
+				return
 			}
-
-			utils.RespondError(w, http.StatusForbidden, "Super Admin access required")
+			next.ServeHTTP(w, r)
 		})
 	}
 }

@@ -14,8 +14,11 @@ type CreateUserRequest struct {
 }
 
 type UpdateUserRequest struct {
-	FullName *string `json:"full_name,omitempty"`
-	Phone    *string `json:"phone,omitempty"`
+	FullName  *string     `json:"full_name,omitempty"`
+	Phone     *string     `json:"phone,omitempty"`
+	RoleCodes []string    `json:"role_codes,omitempty"`
+	StoreIDs  []uuid.UUID `json:"store_ids,omitempty"`
+	Status    *string     `json:"status,omitempty"`
 }
 
 type AssignRolesRequest struct {

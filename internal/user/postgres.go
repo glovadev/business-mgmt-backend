@@ -76,27 +76,79 @@ func (r *PostgresRepository) GetUserByID(
 		return nil, err
 	}
 
+	u.Permissions = []string{}
+	isSuperAdmin := false
+	for _, role := range u.Roles {
+		if strings.EqualFold(role, "SUPER_ADMIN") {
+			isSuperAdmin = true
+			break
+		}
+	}
+
+	if isSuperAdmin {
+		pRows, pErr := r.DB.QueryContext(ctx, `
+			SELECT DISTINCT code FROM permissions ORDER BY code
+		`)
+		if pErr == nil {
+			for pRows.Next() {
+				var pCode string
+				if err := pRows.Scan(&pCode); err == nil {
+					u.Permissions = append(u.Permissions, pCode)
+				}
+			}
+			pRows.Close()
+		}
+	} else {
+		pRows, pErr := r.DB.QueryContext(ctx, `
+			SELECT DISTINCT p.code
+			FROM permissions p
+			JOIN role_permissions rp ON rp.permission_id = p.id
+			JOIN user_roles ur ON ur.role_id = rp.role_id
+			WHERE ur.user_id = $1
+			ORDER BY p.code
+		`, id)
+		if pErr == nil {
+			for pRows.Next() {
+				var pCode string
+				if err := pRows.Scan(&pCode); err == nil {
+					u.Permissions = append(u.Permissions, pCode)
+				}
+			}
+			pRows.Close()
+		}
+	}
+
 	u.Stores = []models.Store{}
-	rows, err = r.DB.QueryContext(ctx, `
-		SELECT s.id, s.name, s.code
-		FROM stores s
-		JOIN user_stores us ON us.store_id = s.id
-		WHERE us.user_id = $1
-		ORDER BY s.name
-	`, id)
+	var sRows *sql.Rows
+	if isSuperAdmin {
+		sRows, err = r.DB.QueryContext(ctx, `
+			SELECT s.id, s.name, s.code
+			FROM stores s
+			WHERE s.status = 'ACTIVE'
+			ORDER BY s.name
+		`)
+	} else {
+		sRows, err = r.DB.QueryContext(ctx, `
+			SELECT s.id, s.name, s.code
+			FROM stores s
+			JOIN user_stores us ON us.store_id = s.id
+			WHERE us.user_id = $1 AND s.status = 'ACTIVE'
+			ORDER BY s.name
+		`, id)
+	}
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer sRows.Close()
 
-	for rows.Next() {
+	for sRows.Next() {
 		var st models.Store
-		if err := rows.Scan(&st.ID, &st.Name, &st.Code); err != nil {
+		if err := sRows.Scan(&st.ID, &st.Name, &st.Code); err != nil {
 			return nil, err
 		}
 		u.Stores = append(u.Stores, st)
 	}
-	return &u, rows.Err()
+	return &u, sRows.Err()
 }
 
 func (r *PostgresRepository) UpdateUser(

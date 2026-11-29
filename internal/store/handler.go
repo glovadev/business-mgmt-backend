@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"business-mgmt-backend/internal/auth"
 	"business-mgmt-backend/internal/models"
 	"business-mgmt-backend/pkg/utils"
 	"github.com/google/uuid"
@@ -19,6 +20,11 @@ func NewHandler(service Service) *Handler {
 }
 
 func (h *Handler) CreateStore(w http.ResponseWriter, r *http.Request) {
+	if !auth.HasRole(r.Context(), "SUPER_ADMIN") {
+		utils.RespondError(w, http.StatusForbidden, "Super Admin access required to create stores")
+		return
+	}
+
 	var req models.CreateStoreRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		utils.RespondError(w, http.StatusBadRequest, "Invalid request payload")
@@ -26,10 +32,8 @@ func (h *Handler) CreateStore(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var currentUserID *uuid.UUID
-	if val := r.Context().Value("user_id"); val != nil {
-		if id, ok := val.(uuid.UUID); ok {
-			currentUserID = &id
-		}
+	if id, ok := auth.GetUserIDFromContext(r.Context()); ok {
+		currentUserID = &id
 	}
 
 	store, err := h.service.CreateStore(r.Context(), req, currentUserID)
@@ -55,6 +59,16 @@ func (h *Handler) ListStores(w http.ResponseWriter, r *http.Request) {
 		filters["q"] = q
 	}
 
+	// Enforce store scoping: Store Admins can only see stores assigned to them
+	if !auth.HasRole(r.Context(), "SUPER_ADMIN") {
+		userID, ok := auth.GetUserIDFromContext(r.Context())
+		if !ok {
+			utils.RespondError(w, http.StatusUnauthorized, "Unauthorized")
+			return
+		}
+		filters["user_id"] = userID.String()
+	}
+
 	resp, err := h.service.ListStores(r.Context(), page, pageSize, filters)
 	if err != nil {
 		utils.RespondError(w, http.StatusInternalServerError, "Failed to fetch stores")
@@ -70,6 +84,20 @@ func (h *Handler) GetStore(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		utils.RespondError(w, http.StatusBadRequest, "Invalid store ID format")
 		return
+	}
+
+	// Store Admins can access only their assigned stores
+	if !auth.HasRole(r.Context(), "SUPER_ADMIN") {
+		userID, ok := auth.GetUserIDFromContext(r.Context())
+		if !ok {
+			utils.RespondError(w, http.StatusUnauthorized, "Unauthorized")
+			return
+		}
+		hasAccess, err := h.service.HasStoreAccess(r.Context(), userID, storeID)
+		if err != nil || !hasAccess {
+			utils.RespondError(w, http.StatusForbidden, "STORE_ACCESS_DENIED: Access denied to this store")
+			return
+		}
 	}
 
 	store, err := h.service.GetStore(r.Context(), storeID)
@@ -89,6 +117,19 @@ func (h *Handler) UpdateStore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !auth.HasRole(r.Context(), "SUPER_ADMIN") {
+		userID, ok := auth.GetUserIDFromContext(r.Context())
+		if !ok {
+			utils.RespondError(w, http.StatusUnauthorized, "Unauthorized")
+			return
+		}
+		hasAccess, err := h.service.HasStoreAccess(r.Context(), userID, storeID)
+		if err != nil || !hasAccess {
+			utils.RespondError(w, http.StatusForbidden, "STORE_ACCESS_DENIED: Access denied to this store")
+			return
+		}
+	}
+
 	var req models.UpdateStoreRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		utils.RespondError(w, http.StatusBadRequest, "Invalid request payload")
@@ -100,10 +141,21 @@ func (h *Handler) UpdateStore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.WriteHeader(http.StatusNoContent)
+	updatedStore, err := h.service.GetStore(r.Context(), storeID)
+	if err != nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+
+	utils.RespondJSON(w, http.StatusOK, updatedStore)
 }
 
 func (h *Handler) ActivateStore(w http.ResponseWriter, r *http.Request) {
+	if !auth.HasRole(r.Context(), "SUPER_ADMIN") {
+		utils.RespondError(w, http.StatusForbidden, "Super Admin access required")
+		return
+	}
+
 	storeIDStr := r.PathValue("store_id")
 	storeID, err := uuid.Parse(storeIDStr)
 	if err != nil {
@@ -120,6 +172,11 @@ func (h *Handler) ActivateStore(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) DeactivateStore(w http.ResponseWriter, r *http.Request) {
+	if !auth.HasRole(r.Context(), "SUPER_ADMIN") {
+		utils.RespondError(w, http.StatusForbidden, "Super Admin access required")
+		return
+	}
+
 	storeIDStr := r.PathValue("store_id")
 	storeID, err := uuid.Parse(storeIDStr)
 	if err != nil {
@@ -129,6 +186,38 @@ func (h *Handler) DeactivateStore(w http.ResponseWriter, r *http.Request) {
 
 	if err := h.service.DeactivateStore(r.Context(), storeID); err != nil {
 		utils.RespondError(w, http.StatusInternalServerError, "Failed to deactivate store")
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) AssignStoreAdmins(w http.ResponseWriter, r *http.Request) {
+	if !auth.HasRole(r.Context(), "SUPER_ADMIN") {
+		utils.RespondError(w, http.StatusForbidden, "Super Admin access required")
+		return
+	}
+
+	storeIDStr := r.PathValue("store_id")
+	storeID, err := uuid.Parse(storeIDStr)
+	if err != nil {
+		utils.RespondError(w, http.StatusBadRequest, "Invalid store ID format")
+		return
+	}
+
+	var req models.AssignStoreAdminsRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		utils.RespondError(w, http.StatusBadRequest, "Invalid request payload")
+		return
+	}
+
+	userIDs := req.StoreAdminIDs
+	if len(userIDs) == 0 {
+		userIDs = req.AdminIDs
+	}
+
+	if err := h.service.AssignStoreAdmins(r.Context(), storeID, userIDs); err != nil {
+		utils.RespondError(w, http.StatusInternalServerError, "Failed to assign store admins: "+err.Error())
 		return
 	}
 

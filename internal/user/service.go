@@ -18,10 +18,10 @@ var (
 )
 
 type Service interface {
-	CreateUser(ctx context.Context, req models.CreateUserRequest) error
+	CreateUser(ctx context.Context, req models.CreateUserRequest) (*models.User, error)
 	ListUsers(ctx context.Context, page, pageSize int, filters map[string]string) (*models.ListUsersResponse, error)
 	GetUser(ctx context.Context, id uuid.UUID) (*models.User, error)
-	UpdateUser(ctx context.Context, id uuid.UUID, req models.UpdateUserRequest) error
+	UpdateUser(ctx context.Context, id uuid.UUID, req models.UpdateUserRequest) (*models.User, error)
 	ActivateUser(ctx context.Context, id uuid.UUID) error
 	DeactivateUser(ctx context.Context, id uuid.UUID) error
 	AssignRoles(ctx context.Context, id uuid.UUID, req models.AssignRolesRequest) error
@@ -39,24 +39,28 @@ func NewService(repo Repository) Service {
 func (s *serviceImpl) CreateUser(
 	ctx context.Context,
 	req models.CreateUserRequest,
-) error {
+) (*models.User, error) {
 	req.FullName = strings.TrimSpace(req.FullName)
 	req.Email = strings.ToLower(strings.TrimSpace(req.Email))
 
-	if req.Email == "" || req.FullName == "" || req.Password == "" {
-		return ErrInvalidInput
+	if req.Email == "" || req.FullName == "" {
+		return nil, ErrInvalidInput
+	}
+
+	if req.Password == "" {
+		return nil, errors.New("password is required")
 	}
 
 	if len(req.Password) < 8 {
-		return errors.New("password must contain at least 8 characters")
+		return nil, errors.New("password must contain at least 8 characters")
 	}
 
 	if len(req.Password) > 72 {
-		return errors.New("password must not exceed 72 bytes")
+		return nil, errors.New("password must not exceed 72 bytes")
 	}
 
 	if len(req.RoleCodes) == 0 {
-		return errors.New("at least one role is required")
+		return nil, errors.New("at least one role is required")
 	}
 
 	hasStoreAdmin := false
@@ -67,7 +71,7 @@ func (s *serviceImpl) CreateUser(
 	}
 
 	if hasStoreAdmin && len(req.StoreIDs) == 0 {
-		return errors.New("a Store Admin must be assigned at least one store")
+		return nil, errors.New("a Store Admin must be assigned at least one store")
 	}
 
 	passwordHash, err := bcrypt.GenerateFromPassword(
@@ -75,7 +79,7 @@ func (s *serviceImpl) CreateUser(
 		bcrypt.DefaultCost,
 	)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	now := time.Now()
@@ -96,20 +100,26 @@ func (s *serviceImpl) CreateUser(
 	}
 
 	if err := s.repo.CreateUser(ctx, user); err != nil {
-		return err
+		return nil, err
 	}
 
 	if err := s.repo.AssignRoles(ctx, user.ID, req.RoleCodes); err != nil {
-		return err
+		return nil, err
 	}
 
 	if len(req.StoreIDs) > 0 {
 		if err := s.repo.AssignStores(ctx, user.ID, req.StoreIDs); err != nil {
-			return err
+			return nil, err
 		}
 	}
 
-	return nil
+	created, err := s.repo.GetUserByID(ctx, user.ID)
+	if err != nil {
+		user.PasswordHash = ""
+		return user, nil
+	}
+	created.PasswordHash = ""
+	return created, nil
 }
 func (s *serviceImpl) ListUsers(ctx context.Context, page, pageSize int, filters map[string]string) (*models.ListUsersResponse, error) {
 	if page < 1 {
@@ -140,8 +150,31 @@ func (s *serviceImpl) GetUser(ctx context.Context, id uuid.UUID) (*models.User, 
 	return user, nil
 }
 
-func (s *serviceImpl) UpdateUser(ctx context.Context, id uuid.UUID, req models.UpdateUserRequest) error {
-	return s.repo.UpdateUser(ctx, id, req.FullName, req.Phone)
+func (s *serviceImpl) UpdateUser(ctx context.Context, id uuid.UUID, req models.UpdateUserRequest) (*models.User, error) {
+	if err := s.repo.UpdateUser(ctx, id, req.FullName, req.Phone); err != nil {
+		return nil, err
+	}
+	if req.Status != nil {
+		if err := s.repo.UpdateUserStatus(ctx, id, *req.Status); err != nil {
+			return nil, err
+		}
+	}
+	if len(req.RoleCodes) > 0 {
+		if err := s.repo.AssignRoles(ctx, id, req.RoleCodes); err != nil {
+			return nil, err
+		}
+	}
+	if len(req.StoreIDs) > 0 {
+		if err := s.repo.AssignStores(ctx, id, req.StoreIDs); err != nil {
+			return nil, err
+		}
+	}
+	user, err := s.repo.GetUserByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	user.PasswordHash = ""
+	return user, nil
 }
 
 func (s *serviceImpl) ActivateUser(ctx context.Context, id uuid.UUID) error {

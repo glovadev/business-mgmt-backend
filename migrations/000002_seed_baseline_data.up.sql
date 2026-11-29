@@ -128,7 +128,8 @@ ON CONFLICT DO NOTHING;
 -- ------------------------------------------------------------------------------
 -- bcrypt hash for 'Password123!' with cost 10
 INSERT INTO users (id, email, password_hash, full_name, phone, status) VALUES
-('33333333-3333-3333-3333-333333333333', 'admin@example.com', '$2a$10$tZcZ4oYQYQWnQk2t3v0R1.X0XWk2Zp1YQYQWnQk2t3v0R1.X0XWk2', 'System Administrator', '+919876543200', 'ACTIVE')
+('33333333-3333-3333-3333-333333333333', 'admin@example.com', '$2a$10$ueRvhp40UnqzPFMxJTG5XeQ5GckNmjReFq.vmnWth2SoSmoOAD72C', 'System Administrator', '+919876543200', 'ACTIVE'),
+('33333333-3333-3333-3333-333333333334', 'storeadmin@example.com', '$2a$10$ueRvhp40UnqzPFMxJTG5XeQ5GckNmjReFq.vmnWth2SoSmoOAD72C', 'Store Administrator', '+919876543201', 'ACTIVE')
 ON CONFLICT (email) DO UPDATE SET
   password_hash = EXCLUDED.password_hash,
   full_name = EXCLUDED.full_name,
@@ -142,6 +143,14 @@ VALUES (
 )
 ON CONFLICT DO NOTHING;
 
+-- Assign STORE_ADMIN role to storeadmin user
+INSERT INTO user_roles (user_id, role_id)
+VALUES (
+  '33333333-3333-3333-3333-333333333334',
+  '11111111-1111-1111-1111-111111111102'
+)
+ON CONFLICT DO NOTHING;
+
 -- ------------------------------------------------------------------------------
 -- 5. SEED DEFAULT STORE (Main Branch)
 -- ------------------------------------------------------------------------------
@@ -149,12 +158,11 @@ INSERT INTO stores (id, code, name, phone, gstin, address_line1, address_line2, 
 ('44444444-4444-4444-4444-444444444444', 'STR-001', 'Main Branch - Central Store', '+918022334455', '29ABCDE1234F1Z5', '100 Commercial Street', 'Industrial Area, Phase 1', 'Bengaluru', 'Karnataka', '560001', 'IN', 'ACTIVE', '33333333-3333-3333-3333-333333333333')
 ON CONFLICT (code) DO NOTHING;
 
--- Assign Admin user to Main Store
+-- Assign Admin and Store Admin users to Main Store
 INSERT INTO user_stores (user_id, store_id)
-VALUES (
-  '33333333-3333-3333-3333-333333333333',
-  '44444444-4444-4444-4444-444444444444'
-)
+VALUES
+  ('33333333-3333-3333-3333-333333333333', '44444444-4444-4444-4444-444444444444'),
+  ('33333333-3333-3333-3333-333333333334', '44444444-4444-4444-4444-444444444444')
 ON CONFLICT DO NOTHING;
 
 -- ------------------------------------------------------------------------------

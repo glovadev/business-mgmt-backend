@@ -25,12 +25,13 @@ func (h *Handler) CreateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.service.CreateUser(r.Context(), req); err != nil {
-		utils.RespondError(w, http.StatusInternalServerError, err.Error())
+	createdUser, err := h.service.CreateUser(r.Context(), req)
+	if err != nil {
+		utils.RespondError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
-	w.WriteHeader(http.StatusCreated)
+	utils.RespondJSON(w, http.StatusCreated, createdUser)
 }
 
 func (h *Handler) ListUsers(w http.ResponseWriter, r *http.Request) {
@@ -93,12 +94,17 @@ func (h *Handler) UpdateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.service.UpdateUser(r.Context(), userID, req); err != nil {
-		utils.RespondError(w, http.StatusInternalServerError, "Failed to update user")
+	updatedUser, err := h.service.UpdateUser(r.Context(), userID, req)
+	if err != nil {
+		if err == ErrUserNotFound {
+			utils.RespondError(w, http.StatusNotFound, err.Error())
+			return
+		}
+		utils.RespondError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
-	w.WriteHeader(http.StatusNoContent)
+	utils.RespondJSON(w, http.StatusOK, updatedUser)
 }
 
 func (h *Handler) ActivateUser(w http.ResponseWriter, r *http.Request) {
@@ -148,7 +154,7 @@ func (h *Handler) AssignRoles(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.service.AssignRoles(r.Context(), userID, req); err != nil {
-		utils.RespondError(w, http.StatusInternalServerError, "Failed to assign roles")
+		utils.RespondError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -170,7 +176,7 @@ func (h *Handler) AssignStores(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.service.AssignStores(r.Context(), userID, req); err != nil {
-		utils.RespondError(w, http.StatusInternalServerError, "Failed to assign stores")
+		utils.RespondError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 

@@ -65,22 +65,29 @@ func main() {
 	systemHandler := system.NewHandler()
 	system.RegisterRoutes(mux, systemHandler, auth.AuthMiddleware)
 
-	// 2. Auth
-	authUserRepo := NewStubAuthUserRepo()
-	authSessionRepo := NewStubSessionRepo()
+	// 2. Auth (PostgreSQL)
+	authUserRepo := auth.NewPostgresUserRepository(db)
+	authSessionRepo := auth.NewPostgresSessionRepository(db)
 	authService := auth.NewService(authUserRepo, authSessionRepo)
 	authHandler := auth.NewHandler(authService)
 	auth.RegisterRoutes(mux, authHandler)
 
-	// 3. User Management
-	userHandler := user.NewHandler(user.NewService(&StubUserRepo{}))
+	// 3. User Management (PostgreSQL)
+	userRepo := user.NewPostgresRepository(db)
+	userService := user.NewService(userRepo)
+	userHandler := user.NewHandler(userService)
 	user.RegisterRoutes(mux, userHandler, auth.AuthMiddleware)
-	// 4. RBAC
-	rbacHandler := rbac.NewHandler(rbac.NewService(&StubRBACRepo{}))
+
+	// 4. RBAC (PostgreSQL)
+	rbacRepo := rbac.NewPostgresRepository(db)
+	rbacService := rbac.NewService(rbacRepo)
+	rbacHandler := rbac.NewHandler(rbacService)
 	rbac.RegisterRoutes(mux, rbacHandler, auth.AuthMiddleware)
 
-	// 5. Stores
-	storeHandler := store.NewHandler(store.NewService(&StubStoreRepo{}))
+	// 5. Stores (PostgreSQL)
+	storeRepo := store.NewPostgresRepository(db)
+	storeService := store.NewService(storeRepo)
+	storeHandler := store.NewHandler(storeService)
 	store.RegisterRoutes(mux, storeHandler, auth.AuthMiddleware)
 
 	// 6. Customers

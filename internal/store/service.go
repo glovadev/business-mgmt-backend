@@ -21,6 +21,8 @@ type Service interface {
 	UpdateStore(ctx context.Context, id uuid.UUID, req models.UpdateStoreRequest) error
 	ActivateStore(ctx context.Context, id uuid.UUID) error
 	DeactivateStore(ctx context.Context, id uuid.UUID) error
+	AssignStoreAdmins(ctx context.Context, storeID uuid.UUID, userIDs []uuid.UUID) error
+	HasStoreAccess(ctx context.Context, userID, storeID uuid.UUID) (bool, error)
 }
 
 type serviceImpl struct {
@@ -36,6 +38,11 @@ func (s *serviceImpl) CreateStore(ctx context.Context, req models.CreateStoreReq
 		return nil, ErrInvalidInput
 	}
 
+	adminIDs := req.StoreAdminIDs
+	if len(adminIDs) == 0 {
+		adminIDs = req.AdminIDs
+	}
+
 	store := &models.StoreModel{
 		ID:        uuid.New(),
 		Code:      req.Code,
@@ -47,6 +54,7 @@ func (s *serviceImpl) CreateStore(ctx context.Context, req models.CreateStoreReq
 		CreatedBy: currentUserID,
 		CreatedAt: time.Now(),
 		UpdatedAt: time.Now(),
+		AdminIDs:  adminIDs,
 	}
 
 	if err := s.repo.CreateStore(ctx, store); err != nil {
@@ -105,7 +113,21 @@ func (s *serviceImpl) UpdateStore(ctx context.Context, id uuid.UUID, req models.
 	}
 	store.UpdatedAt = time.Now()
 
-	return s.repo.UpdateStore(ctx, id, store)
+	if err := s.repo.UpdateStore(ctx, id, store); err != nil {
+		return err
+	}
+
+	adminIDs := req.StoreAdminIDs
+	if len(adminIDs) == 0 {
+		adminIDs = req.AdminIDs
+	}
+	if len(adminIDs) > 0 {
+		if err := s.repo.AssignStoreAdmins(ctx, id, adminIDs); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 func (s *serviceImpl) ActivateStore(ctx context.Context, id uuid.UUID) error {
@@ -114,4 +136,12 @@ func (s *serviceImpl) ActivateStore(ctx context.Context, id uuid.UUID) error {
 
 func (s *serviceImpl) DeactivateStore(ctx context.Context, id uuid.UUID) error {
 	return s.repo.UpdateStoreStatus(ctx, id, "INACTIVE")
+}
+
+func (s *serviceImpl) AssignStoreAdmins(ctx context.Context, storeID uuid.UUID, userIDs []uuid.UUID) error {
+	return s.repo.AssignStoreAdmins(ctx, storeID, userIDs)
+}
+
+func (s *serviceImpl) HasStoreAccess(ctx context.Context, userID, storeID uuid.UUID) (bool, error) {
+	return s.repo.HasStoreAccess(ctx, userID, storeID)
 }
