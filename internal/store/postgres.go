@@ -244,4 +244,3 @@ func (r *PostgresRepository) HasStoreAccess(ctx context.Context, userID, storeID
 	`, userID, storeID).Scan(&exists)
 	return exists, err
 }
-

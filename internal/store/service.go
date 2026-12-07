@@ -6,12 +6,14 @@ import (
 	"time"
 
 	"business-mgmt-backend/internal/models"
+
 	"github.com/google/uuid"
 )
 
 var (
-	ErrStoreNotFound = errors.New("store not found")
-	ErrInvalidInput  = errors.New("invalid input data")
+	ErrStoreNotFound   = errors.New("store not found")
+	ErrInvalidInput    = errors.New("invalid input data")
+	ErrStoreCodeExists = errors.New("store code already exists")
 )
 
 type Service interface {
